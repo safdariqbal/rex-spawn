@@ -73,7 +73,7 @@ func rexArgs(t *testing.T, path string) []string {
 	return strings.Split(strings.TrimSuffix(string(recorded), "\x00"), "\x00")
 }
 
-func TestLaunchClaude(t *testing.T) {
+func TestLaunch(t *testing.T) {
 	const prompt = "fix \"it\";\n$(exit 1) 'now'"
 	// macOS temporary directories are behind a symlink. The CLI is given no PWD,
 	// so it sees the resolved path.
@@ -81,19 +81,30 @@ func TestLaunchClaude(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The real rex prints what it created, which must not reach the caller.
-	path := fakes(t, "echo window:1234")
 
-	stdout, stderr, code := spawn(t, dir, path, "claude", prompt, "--session", "My Work")
+	for _, command := range [][]string{
+		{"claude", prompt},
+		{"codex", prompt},
+		{"agy", "--prompt-interactive", prompt},
+	} {
+		agent := command[0]
+		t.Run(agent, func(t *testing.T) {
+			// The real rex prints what it created, which must not reach the caller.
+			path := fakes(t, "echo window:1234")
 
-	var result map[string]string
-	want := map[string]string{"status": "launched", "provider": "claude", "title": "claude", "cwd": dir}
-	if err = json.Unmarshal([]byte(stdout), &result); code != 0 || stderr != "" || err != nil || !maps.Equal(result, want) {
-		t.Errorf("exit %d, stdout %q, stderr %q, want exit 0 and result %v", code, stdout, stderr, want)
-	}
-	wantArgs := []string{"window", "new", "claude", "--session", "My Work", "--cwd", dir, "--focus=false", "--", "claude", prompt}
-	if got := rexArgs(t, path); !slices.Equal(got, wantArgs) {
-		t.Errorf("rex got %q, want %q", got, wantArgs)
+			stdout, stderr, code := spawn(t, dir, path, agent, "--session=My Work", prompt)
+
+			var result map[string]string
+			want := map[string]string{"status": "launched", "provider": agent, "title": agent, "cwd": dir}
+			err := json.Unmarshal([]byte(stdout), &result)
+			if code != 0 || stderr != "" || err != nil || !maps.Equal(result, want) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want exit 0 and result %v", code, stdout, stderr, want)
+			}
+			wantArgs := append([]string{"window", "new", agent, "--session", "My Work", "--cwd", dir, "--focus=false", "--"}, command...)
+			if got := rexArgs(t, path); !slices.Equal(got, wantArgs) {
+				t.Errorf("rex got %q, want %q", got, wantArgs)
+			}
+		})
 	}
 }
 
@@ -108,7 +119,6 @@ func TestLaunchRexFailure(t *testing.T) {
 }
 
 func TestCommandLine(t *testing.T) {
-	const unavailable = "is not available yet"
 	const needPrompt = "expected an agent and one non-empty prompt"
 	const needSession = "--session is required"
 
@@ -117,9 +127,6 @@ func TestCommandLine(t *testing.T) {
 		args  []string
 		error string
 	}{
-		{"codex", []string{"codex", "--session=work", "hi"}, unavailable},
-		{"agy with every option", []string{"agy", "--session", "work", "--title", "t", "--model", "m", "--reasoning", "high", "--cwd", ".", "hi"}, unavailable},
-
 		{"no arguments", nil, needPrompt},
 		{"missing prompt", []string{"claude", "--session", "work"}, needPrompt},
 		{"empty prompt", []string{"claude", "", "--session", "work"}, needPrompt},
