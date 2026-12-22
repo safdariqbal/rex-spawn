@@ -13,7 +13,8 @@ import (
 	"strings"
 )
 
-const usage = `usage: rex-spawn <claude|codex|agy> <prompt> --session <id|label> [--title t] [--model m] [--reasoning r] [--cwd dir]`
+const usage = `usage: rex-spawn <claude|codex|agy> <prompt> --session <id|label> [--title t] [--model m] [--reasoning r] [--cwd dir]
+Put a prompt that starts with a dash last, after --`
 
 type request struct {
 	agent, prompt, session, title, model, reasoning, cwd string
@@ -64,9 +65,13 @@ func run(args []string) error {
 	}
 	if r.agent == "agy" {
 		// agy does not take a bare prompt. This flag sends it and stays open.
-		command = append(command, "--prompt-interactive")
+		// The value is attached so that --help is not read as a request for help.
+		command = append(command, "--prompt-interactive="+r.prompt)
+	} else {
+		// After -- a prompt that starts with a dash is not read as an option.
+		// Codex also stops reading it as a subcommand. Claude Code does not.
+		command = append(command, "--", r.prompt)
 	}
-	command = append(command, r.prompt)
 	// Rex reads a label that begins with a dash as an option. Leading with the
 	// provider name prevents that.
 	label, title := r.agent, r.agent

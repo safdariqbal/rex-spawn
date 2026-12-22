@@ -74,7 +74,6 @@ func rexArgs(t *testing.T, path string) []string {
 }
 
 func TestLaunch(t *testing.T) {
-	const prompt = "fix \"it\";\n$(exit 1) 'now'"
 	// macOS temporary directories are behind a symlink. The CLI is given no PWD,
 	// so it sees the resolved path.
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -82,29 +81,34 @@ func TestLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, command := range [][]string{
-		{"claude", prompt},
-		{"codex", prompt},
-		{"agy", "--prompt-interactive", prompt},
-	} {
-		agent := command[0]
-		t.Run(agent, func(t *testing.T) {
-			// The real rex prints what it created, which must not reach the caller.
-			path := fakes(t, "echo window:1234")
+	// The first looks like an option and is full of shell syntax, so it goes
+	// after --. The second is the name of a subcommand.
+	for _, args := range [][]string{{"--", "--help \"it's\" `id`;\n$(exit 1) | é 🚀 \\n *\n"}, {"help"}} {
+		prompt := args[len(args)-1]
+		for _, command := range [][]string{
+			{"claude", "--", prompt},
+			{"codex", "--", prompt},
+			{"agy", "--prompt-interactive=" + prompt},
+		} {
+			agent := command[0]
+			t.Run(agent, func(t *testing.T) {
+				// The real rex prints what it created, which must not reach the caller.
+				path := fakes(t, "echo window:1234")
 
-			stdout, stderr, code := spawn(t, dir, path, agent, "--session=My Work", prompt)
+				stdout, stderr, code := spawn(t, dir, path, append([]string{agent, "--session=My Work"}, args...)...)
 
-			var result map[string]string
-			want := map[string]string{"status": "launched", "provider": agent, "title": agent, "cwd": dir}
-			err := json.Unmarshal([]byte(stdout), &result)
-			if code != 0 || stderr != "" || err != nil || !maps.Equal(result, want) {
-				t.Errorf("exit %d, stdout %q, stderr %q, want exit 0 and result %v", code, stdout, stderr, want)
-			}
-			wantArgs := append([]string{"window", "new", agent, "--session", "My Work", "--cwd", dir, "--focus=false", "--"}, command...)
-			if got := rexArgs(t, path); !slices.Equal(got, wantArgs) {
-				t.Errorf("rex got %q, want %q", got, wantArgs)
-			}
-		})
+				var result map[string]string
+				want := map[string]string{"status": "launched", "provider": agent, "title": agent, "cwd": dir}
+				err := json.Unmarshal([]byte(stdout), &result)
+				if code != 0 || stderr != "" || err != nil || !maps.Equal(result, want) {
+					t.Errorf("exit %d, stdout %q, stderr %q, want exit 0 and result %v", code, stdout, stderr, want)
+				}
+				wantArgs := append([]string{"window", "new", agent, "--session", "My Work", "--cwd", dir, "--focus=false", "--"}, command...)
+				if got := rexArgs(t, path); !slices.Equal(got, wantArgs) {
+					t.Errorf("rex got %q, want %q", got, wantArgs)
+				}
+			})
+		}
 	}
 }
 
@@ -116,31 +120,31 @@ func TestModelAndReasoning(t *testing.T) {
 	}{
 		{
 			"claude", []string{"--model", "opus", "--reasoning", "high"},
-			[]string{"claude", "--model=opus", "--effort=high", "hi"},
+			[]string{"claude", "--model=opus", "--effort=high", "--", "hi"},
 		},
 		{
 			"codex", []string{"--model", "astra", "--reasoning", "high"},
-			[]string{"codex", "--model=astra", "-c", `model_reasoning_effort="high"`, "hi"},
+			[]string{"codex", "--model=astra", "-c", `model_reasoning_effort="high"`, "--", "hi"},
 		},
 		{
 			"agy", []string{"--model", "Gemini Pro", "--reasoning", "high"},
-			[]string{"agy", "--model=Gemini Pro", "--effort=high", "--prompt-interactive", "hi"},
+			[]string{"agy", "--model=Gemini Pro", "--effort=high", "--prompt-interactive=hi"},
 		},
 		{
 			"codex value that looks like a boolean", []string{"--reasoning", "true"},
-			[]string{"codex", "-c", `model_reasoning_effort="true"`, "hi"},
+			[]string{"codex", "-c", `model_reasoning_effort="true"`, "--", "hi"},
 		},
 		{
 			"codex value that needs escaping", []string{"--reasoning", "\"a\"\nb\x7f"},
-			[]string{"codex", "-c", `model_reasoning_effort="\"a\"\nb\u007f"`, "hi"},
+			[]string{"codex", "-c", `model_reasoning_effort="\"a\"\nb\u007f"`, "--", "hi"},
 		},
 		{
 			"values starting with a dash", []string{"--model", "-m", "--reasoning", "-r"},
-			[]string{"claude", "--model=-m", "--effort=-r", "hi"},
+			[]string{"claude", "--model=-m", "--effort=-r", "--", "hi"},
 		},
 		{
 			"empty values", []string{"--model=", "--reasoning="},
-			[]string{"codex", "hi"},
+			[]string{"codex", "--", "hi"},
 		},
 	}
 	for _, test := range tests {
@@ -195,7 +199,7 @@ func TestLaunchTitleAndDirectory(t *testing.T) {
 			if err := json.Unmarshal([]byte(stdout), &result); code != 0 || err != nil || !maps.Equal(result, want) {
 				t.Errorf("exit %d, stdout %q, stderr %q, want exit 0 and result %v", code, stdout, stderr, want)
 			}
-			wantArgs := []string{"window", "new", test.label, "--session", "for " + test.name, "--cwd", test.directory, "--focus=false", "--", "claude", test.name}
+			wantArgs := []string{"window", "new", test.label, "--session", "for " + test.name, "--cwd", test.directory, "--focus=false", "--", "claude", "--", test.name}
 			if got := rexArgs(t, path); !slices.Equal(got, wantArgs) {
 				t.Errorf("rex got %q, want %q", got, wantArgs)
 			}
