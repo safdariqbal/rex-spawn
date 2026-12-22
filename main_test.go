@@ -84,10 +84,10 @@ func TestLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The first looks like an option and is full of shell syntax, so it goes
-	// after --. The second is the name of a subcommand.
-	for _, args := range [][]string{{"--", "--help \"it's\" `id`;\n$(exit 1) | é 🚀 \\n *\n"}, {"help"}} {
-		prompt := args[len(args)-1]
+	// The first is an option of every program involved. The second looks like one
+	// and is full of shell syntax. The others are a bare -- and the name of a
+	// subcommand.
+	for _, prompt := range []string{"--help", "--", "--help \"it's\" `id`;\n$(exit 1) | é 🚀 \\n *\n", "help"} {
 		for _, command := range [][]string{
 			{"claude", "--", prompt},
 			{"codex", "--", prompt},
@@ -98,7 +98,7 @@ func TestLaunch(t *testing.T) {
 				// The real rex prints what it created, which must not reach the caller.
 				path := fakes(t, "")
 
-				stdout, stderr, code := spawn(t, dir, path, append([]string{agent, "--session=My Work"}, args...)...)
+				stdout, stderr, code := spawn(t, dir, path, "--session=My Work", "--", agent, prompt)
 
 				var result map[string]string
 				want := map[string]string{"status": "launched", "provider": agent, "title": agent, "cwd": dir}
@@ -154,7 +154,7 @@ func TestModelAndReasoning(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			path := fakes(t, "")
 
-			_, stderr, code := spawn(t, "", path, append([]string{test.command[0], "hi", "--session", "work"}, test.options...)...)
+			_, stderr, code := spawn(t, "", path, append(test.options, "--session", "work", test.command[0], "hi")...)
 
 			if code != 0 {
 				t.Fatalf("exit %d, stderr %q, want exit 0", code, stderr)
@@ -193,7 +193,7 @@ func TestLaunchTitleAndDirectory(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			path := fakes(t, "")
-			args := append([]string{"claude", test.name, "--session", "for " + test.name}, test.options...)
+			args := append(test.options, "--session", "for "+test.name, "claude", test.name)
 
 			stdout, stderr, code := spawn(t, caller, path, args...)
 
@@ -218,7 +218,7 @@ func TestLaunchBadDirectory(t *testing.T) {
 	for _, dir := range []string{"", file, file + "-missing/.."} {
 		path := fakes(t, "")
 
-		stdout, stderr, code := spawn(t, "", path, "claude", "hi", "--session", "work", "--cwd", dir)
+		stdout, stderr, code := spawn(t, "", path, "--session", "work", "--cwd", dir, "claude", "hi")
 
 		if code == 0 || stdout != "" || !strings.Contains(stderr, "cannot use --cwd") {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q, want a nonzero exit and a --cwd error", dir, code, stdout, stderr)
@@ -246,7 +246,7 @@ func TestLaunchRexFailure(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			path := fakes(t, test.rex)
 
-			stdout, stderr, code := spawn(t, "", path, "claude", "hi", "--session", "work")
+			stdout, stderr, code := spawn(t, "", path, "--session", "work", "claude", "hi")
 
 			if code == 0 || stdout != "" || !strings.Contains(stderr, test.cause) || !strings.Contains(stderr, test.verdict) {
 				t.Errorf("exit %d, stdout %q, stderr %q, want a nonzero exit, %q and %q", code, stdout, stderr, test.cause, test.verdict)
@@ -272,7 +272,7 @@ func TestLaunchMissingExecutable(t *testing.T) {
 				agent = "claude"
 			}
 
-			stdout, stderr, code := spawn(t, "", path, agent, "hi", "--session", "work")
+			stdout, stderr, code := spawn(t, "", path, "--session", "work", agent, "hi")
 
 			want := `nothing was launched: exec: "` + name + `": executable file not found`
 			if code == 0 || stdout != "" || !strings.Contains(stderr, want) {
@@ -287,7 +287,7 @@ func TestLaunchMissingExecutable(t *testing.T) {
 
 func TestCommandLine(t *testing.T) {
 	const needPrompt = "expected an agent and one non-empty prompt"
-	const needSession = "--session is required"
+	const needSession = "--session is required before the agent"
 
 	tests := []struct {
 		name  string
@@ -295,16 +295,19 @@ func TestCommandLine(t *testing.T) {
 		error string
 	}{
 		{"no arguments", nil, needPrompt},
-		{"missing prompt", []string{"claude", "--session", "work"}, needPrompt},
-		{"empty prompt", []string{"claude", "", "--session", "work"}, needPrompt},
-		{"unquoted prompt", []string{"claude", "fix", "it", "--session", "work"}, needPrompt},
-		{"option after --", []string{"claude", "--session", "work", "--", "hi", "--session", "other"}, needPrompt},
-		{"unsupported agent", []string{"gemini", "hi", "--session", "work"}, `unsupported agent "gemini": use claude, codex, or agy`},
-		{"unknown option", []string{"claude", "--yolo", "hi", "--session", "work"}, "not defined: -yolo"},
-		{"option without value", []string{"claude", "hi", "--session"}, "needs an argument: -session"},
+		{"missing prompt", []string{"--session", "work", "claude"}, needPrompt},
+		{"empty prompt", []string{"--session", "work", "claude", ""}, needPrompt},
+		{"unquoted prompt", []string{"--session", "work", "claude", "fix", "it"}, needPrompt},
+		{"option after agent", []string{"--session", "work", "claude", "--title", "review", "hi"}, needPrompt},
+		{"option after prompt", []string{"--session", "work", "claude", "hi", "--title=review"}, needPrompt},
+		{"-- after agent", []string{"--session", "work", "claude", "--", "hi"}, needPrompt},
+		{"unsupported agent", []string{"--session", "work", "gemini", "hi"}, `unsupported agent "gemini": use claude, codex, or agy`},
+		{"unknown option", []string{"--session", "work", "--yolo", "claude", "hi"}, "not defined: -yolo"},
+		{"option without value", []string{"--session"}, "needs an argument: -session"},
 		{"missing session", []string{"claude", "hi"}, needSession},
-		{"empty session", []string{"claude", "hi", "--session="}, needSession},
-		{"blank session", []string{"claude", "hi", "--session", " \t\n"}, needSession},
+		{"session after agent", []string{"claude", "--session=work"}, needSession},
+		{"empty session", []string{"--session=", "claude", "hi"}, needSession},
+		{"blank session", []string{"--session", " \t\n", "claude", "hi"}, needSession},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

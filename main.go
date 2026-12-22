@@ -13,8 +13,8 @@ import (
 	"strings"
 )
 
-const usage = `usage: rex-spawn <claude|codex|agy> <prompt> --session <id|label> [--title t] [--model m] [--reasoning r] [--cwd dir]
-Put a prompt that starts with a dash last, after --`
+const usage = `usage: rex-spawn --session <id|label> [--title t] [--model m] [--reasoning r] [--cwd dir] <claude|codex|agy> <prompt>
+Options go before the agent`
 
 type request struct {
 	agent, prompt, session, title, model, reasoning, cwd string
@@ -121,38 +121,20 @@ func parse(args []string) (request, error) {
 	flags.StringVar(&r.reasoning, "reasoning", "", "")
 	flags.StringVar(&r.cwd, "cwd", ".", "")
 
-	// Nothing after -- is an option. Split it off here because the loop below
-	// would forget it had seen the marker.
-	var literal []string
-	if i := slices.Index(args, "--"); i >= 0 {
-		args, literal = args[:i], args[i+1:]
+	// Parse stops at the agent, so a prompt that starts with a dash is not read
+	// as an option.
+	if err := flags.Parse(args); err != nil {
+		return r, fmt.Errorf("%w\n%s", err, usage)
 	}
-
-	// Parse stops at the first argument that is not an option, so resume
-	// after each one to allow options between the agent and the prompt.
-	var positional []string
-	for {
-		if err := flags.Parse(args); err != nil {
-			return r, fmt.Errorf("%w\n%s", err, usage)
-		}
-		if flags.NArg() == 0 {
-			break
-		}
-		positional = append(positional, flags.Arg(0))
-		args = flags.Args()[1:]
-	}
-
-	positional = append(positional, literal...)
-
-	if len(positional) != 2 || positional[1] == "" {
+	if flags.NArg() != 2 || flags.Arg(1) == "" {
 		return r, fmt.Errorf("expected an agent and one non-empty prompt (quote a prompt that contains spaces)\n%s", usage)
 	}
-	r.agent, r.prompt = positional[0], positional[1]
+	r.agent, r.prompt = flags.Arg(0), flags.Arg(1)
 	if !slices.Contains([]string{"claude", "codex", "agy"}, r.agent) {
 		return r, fmt.Errorf("unsupported agent %q: use claude, codex, or agy", r.agent)
 	}
 	if strings.TrimSpace(r.session) == "" {
-		return r, errors.New("--session is required: pass a Rex session ID or label that is not blank")
+		return r, errors.New("--session is required before the agent: pass a Rex session ID or label that is not blank")
 	}
 	return r, nil
 }

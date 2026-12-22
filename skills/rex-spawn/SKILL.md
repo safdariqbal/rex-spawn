@@ -28,7 +28,7 @@ It worked only if it exits zero and prints one session ID.
 
 ## 2. Launch
 
-The agent is `claude`, `codex`, or `agy`. Pass the prompt through a quoted heredoc so your shell does not expand anything in it, and put it last, after `--`, so that a leading dash works. This form works in bash and zsh:
+The agent is `claude`, `codex`, or `agy`. Pass the prompt through a quoted heredoc so your shell does not expand anything in it, and put every option before the agent. The one argument after the agent is always the prompt, even if it looks like an option, so quote it and never leave it out. This form works in bash and zsh:
 
 ```sh
 session='the ID or label from step 1'
@@ -37,7 +37,7 @@ IFS= read -r -d '' task <<'PROMPT' || true
 Review the uncommitted changes in this repository for correctness.
 Write your findings to review.md. Don't edit other files.
 PROMPT
-rex-spawn codex --session "$session" --title "Review changes" -- "$task"
+rex-spawn --session "$session" --title "Review changes" codex "$task"
 ```
 
 | Option | Use | If omitted |
