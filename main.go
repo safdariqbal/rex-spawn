@@ -39,11 +39,29 @@ func run(args []string) error {
 
 	// The tab runs this command. Rex passes each word on as it is, so none of
 	// them needs shell quoting.
-	command := []string{r.agent, r.prompt}
+	command := []string{r.agent}
+	// A value is joined to its option with = so that one starting with a dash
+	// is not read as another option.
+	if r.model != "" {
+		command = append(command, "--model="+r.model)
+	}
+	if r.reasoning != "" {
+		if r.agent == "codex" {
+			// Codex reads the value as TOML, where true or 1 is not text. A JSON
+			// string is a TOML string once DEL is escaped too, and encoding a
+			// string cannot fail.
+			quoted, _ := json.Marshal(r.reasoning)
+			value := strings.ReplaceAll(string(quoted), "\x7f", `\u007f`)
+			command = append(command, "-c", "model_reasoning_effort="+value)
+		} else {
+			command = append(command, "--effort="+r.reasoning)
+		}
+	}
 	if r.agent == "agy" {
 		// agy does not take a bare prompt. This flag sends it and stays open.
-		command = []string{r.agent, "--prompt-interactive", r.prompt}
+		command = append(command, "--prompt-interactive")
 	}
+	command = append(command, r.prompt)
 	place := []string{"window", "new", r.agent, "--session", r.session, "--cwd", cwd, "--focus=false", "--"}
 	rex := exec.Command("rex", append(place, command...)...)
 	rex.Stderr = os.Stderr

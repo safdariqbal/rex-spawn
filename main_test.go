@@ -108,6 +108,58 @@ func TestLaunch(t *testing.T) {
 	}
 }
 
+func TestModelAndReasoning(t *testing.T) {
+	tests := []struct {
+		name    string
+		options []string
+		command []string
+	}{
+		{
+			"claude", []string{"--model", "opus", "--reasoning", "high"},
+			[]string{"claude", "--model=opus", "--effort=high", "hi"},
+		},
+		{
+			"codex", []string{"--model", "astra", "--reasoning", "high"},
+			[]string{"codex", "--model=astra", "-c", `model_reasoning_effort="high"`, "hi"},
+		},
+		{
+			"agy", []string{"--model", "Gemini Pro", "--reasoning", "high"},
+			[]string{"agy", "--model=Gemini Pro", "--effort=high", "--prompt-interactive", "hi"},
+		},
+		{
+			"codex value that looks like a boolean", []string{"--reasoning", "true"},
+			[]string{"codex", "-c", `model_reasoning_effort="true"`, "hi"},
+		},
+		{
+			"codex value that needs escaping", []string{"--reasoning", "\"a\"\nb\x7f"},
+			[]string{"codex", "-c", `model_reasoning_effort="\"a\"\nb\u007f"`, "hi"},
+		},
+		{
+			"values starting with a dash", []string{"--model", "-m", "--reasoning", "-r"},
+			[]string{"claude", "--model=-m", "--effort=-r", "hi"},
+		},
+		{
+			"empty values", []string{"--model=", "--reasoning="},
+			[]string{"codex", "hi"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			path := fakes(t, "")
+
+			_, stderr, code := spawn(t, "", path, append([]string{test.command[0], "hi", "--session", "work"}, test.options...)...)
+
+			if code != 0 {
+				t.Fatalf("exit %d, stderr %q, want exit 0", code, stderr)
+			}
+			got := rexArgs(t, path)
+			if got = got[slices.Index(got, "--")+1:]; !slices.Equal(got, test.command) {
+				t.Errorf("tab command %q, want %q", got, test.command)
+			}
+		})
+	}
+}
+
 func TestLaunchRexFailure(t *testing.T) {
 	path := fakes(t, "echo 'session not found' >&2; exit 1")
 
