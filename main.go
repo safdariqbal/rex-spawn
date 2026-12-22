@@ -31,7 +31,12 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	// Rex does not start a tab in our directory unless it is told to.
+	// Rex does not start a tab in our directory unless it is told to, and it
+	// uses the home directory, without an error, if it cannot use the one given.
+	// Moving there first catches a bad --cwd and resolves a relative one.
+	if err := os.Chdir(r.cwd); err != nil {
+		return fmt.Errorf("cannot use --cwd %q: %w", r.cwd, err)
+	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err
@@ -62,14 +67,20 @@ func run(args []string) error {
 		command = append(command, "--prompt-interactive")
 	}
 	command = append(command, r.prompt)
-	place := []string{"window", "new", r.agent, "--session", r.session, "--cwd", cwd, "--focus=false", "--"}
+	// Rex reads a label that begins with a dash as an option. Leading with the
+	// provider name prevents that.
+	label, title := r.agent, r.agent
+	if r.title != "" {
+		label, title = r.agent+": "+r.title, r.title
+	}
+	place := []string{"window", "new", label, "--session", r.session, "--cwd", cwd, "--focus=false", "--"}
 	rex := exec.Command("rex", append(place, command...)...)
 	rex.Stderr = os.Stderr
 	if err := rex.Run(); err != nil {
 		return fmt.Errorf("rex did not open the tab: %w", err)
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]string{
-		"status": "launched", "provider": r.agent, "title": r.agent, "cwd": cwd,
+		"status": "launched", "provider": r.agent, "title": title, "cwd": cwd,
 	})
 }
 
@@ -81,7 +92,7 @@ func parse(args []string) (request, error) {
 	flags.StringVar(&r.title, "title", "", "")
 	flags.StringVar(&r.model, "model", "", "")
 	flags.StringVar(&r.reasoning, "reasoning", "", "")
-	flags.StringVar(&r.cwd, "cwd", "", "")
+	flags.StringVar(&r.cwd, "cwd", ".", "")
 
 	// Nothing after -- is an option. Split it off here because the loop below
 	// would forget it had seen the marker.

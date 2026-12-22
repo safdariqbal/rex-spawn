@@ -160,6 +160,68 @@ func TestModelAndReasoning(t *testing.T) {
 	}
 }
 
+// Each launch must also keep its own inputs when they run in parallel.
+func TestLaunchTitleAndDirectory(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	caller, sibling := filepath.Join(root, "caller"), filepath.Join(root, "sibling")
+	for _, dir := range []string{caller, sibling} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tests := []struct {
+		name                    string
+		options                 []string
+		label, title, directory string
+	}{
+		{"title and relative directory", []string{"--title", "Review auth", "--cwd", "../sibling"}, "claude: Review auth", "Review auth", sibling},
+		{"dash title and absolute directory", []string{"--title=--focus", "--cwd", root}, "claude: --focus", "--focus", root},
+		{"empty title", []string{"--title="}, "claude", "claude", caller},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			path := fakes(t, "")
+			args := append([]string{"claude", test.name, "--session", "for " + test.name}, test.options...)
+
+			stdout, stderr, code := spawn(t, caller, path, args...)
+
+			var result map[string]string
+			want := map[string]string{"status": "launched", "provider": "claude", "title": test.title, "cwd": test.directory}
+			if err := json.Unmarshal([]byte(stdout), &result); code != 0 || err != nil || !maps.Equal(result, want) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want exit 0 and result %v", code, stdout, stderr, want)
+			}
+			wantArgs := []string{"window", "new", test.label, "--session", "for " + test.name, "--cwd", test.directory, "--focus=false", "--", "claude", test.name}
+			if got := rexArgs(t, path); !slices.Equal(got, wantArgs) {
+				t.Errorf("rex got %q, want %q", got, wantArgs)
+			}
+		})
+	}
+}
+
+func TestLaunchBadDirectory(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"", file, file + "-missing/.."} {
+		path := fakes(t, "")
+
+		stdout, stderr, code := spawn(t, "", path, "claude", "hi", "--session", "work", "--cwd", dir)
+
+		if code == 0 || stdout != "" || !strings.Contains(stderr, "cannot use --cwd") {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q, want a nonzero exit and a --cwd error", dir, code, stdout, stderr)
+		}
+		if _, err := os.Stat(filepath.Join(path, "rex.args")); !os.IsNotExist(err) {
+			t.Errorf("%q: rex was asked for a tab", dir)
+		}
+	}
+}
+
 func TestLaunchRexFailure(t *testing.T) {
 	path := fakes(t, "echo 'session not found' >&2; exit 1")
 
