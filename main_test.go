@@ -46,9 +46,12 @@ func spawn(t *testing.T, dir, path string, args ...string) (stdout, stderr strin
 
 // fakes returns a directory to use as PATH. It holds stand-ins for the three
 // providers and a rex that records its arguments and then runs the shell
-// commands in then.
+// commands in then. Without any, rex reports the window it made.
 func fakes(t *testing.T, then string) string {
 	t.Helper()
+	if then == "" {
+		then = `echo '{"window_id":"window:1234"}'`
+	}
 	dir := t.TempDir()
 	scripts := map[string]string{
 		"rex":    `printf '%s\0' "$@" >>"$0.args"` + "\n" + then,
@@ -93,7 +96,7 @@ func TestLaunch(t *testing.T) {
 			agent := command[0]
 			t.Run(agent, func(t *testing.T) {
 				// The real rex prints what it created, which must not reach the caller.
-				path := fakes(t, "echo window:1234")
+				path := fakes(t, "")
 
 				stdout, stderr, code := spawn(t, dir, path, append([]string{agent, "--session=My Work"}, args...)...)
 
@@ -103,7 +106,7 @@ func TestLaunch(t *testing.T) {
 				if code != 0 || stderr != "" || err != nil || !maps.Equal(result, want) {
 					t.Errorf("exit %d, stdout %q, stderr %q, want exit 0 and result %v", code, stdout, stderr, want)
 				}
-				wantArgs := append([]string{"window", "new", agent, "--session", "My Work", "--cwd", dir, "--focus=false", "--"}, command...)
+				wantArgs := append([]string{"window", "new", agent, "--session", "My Work", "--cwd", dir, "--focus=false", "--json", "--"}, command...)
 				if got := rexArgs(t, path); !slices.Equal(got, wantArgs) {
 					t.Errorf("rex got %q, want %q", got, wantArgs)
 				}
@@ -199,7 +202,7 @@ func TestLaunchTitleAndDirectory(t *testing.T) {
 			if err := json.Unmarshal([]byte(stdout), &result); code != 0 || err != nil || !maps.Equal(result, want) {
 				t.Errorf("exit %d, stdout %q, stderr %q, want exit 0 and result %v", code, stdout, stderr, want)
 			}
-			wantArgs := []string{"window", "new", test.label, "--session", "for " + test.name, "--cwd", test.directory, "--focus=false", "--", "claude", "--", test.name}
+			wantArgs := []string{"window", "new", test.label, "--session", "for " + test.name, "--cwd", test.directory, "--focus=false", "--json", "--", "claude", "--", test.name}
 			if got := rexArgs(t, path); !slices.Equal(got, wantArgs) {
 				t.Errorf("rex got %q, want %q", got, wantArgs)
 			}
@@ -227,12 +230,58 @@ func TestLaunchBadDirectory(t *testing.T) {
 }
 
 func TestLaunchRexFailure(t *testing.T) {
-	path := fakes(t, "echo 'session not found' >&2; exit 1")
+	const refused = "rex did not open the tab"
+	const unsure = "the tab may or may not be open"
 
-	stdout, stderr, code := spawn(t, "", path, "claude", "hi", "--session", "gone")
+	tests := []struct {
+		name, rex, cause, verdict string
+	}{
+		{"unknown session", `echo 'session target "work" not found' >&2; exit 3`, "not found", refused},
+		{"duplicate label", `echo 'session target "work" is ambiguous' >&2; exit 3`, "is ambiguous", refused},
+		{"timeout", "echo 'timed out' >&2; exit 4", "timed out", unsure},
+		{"response is not JSON", "echo window:1234", "unexpected response", unsure},
+		{"response names no window", "echo '{}'", "unexpected response", unsure},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			path := fakes(t, test.rex)
 
-	if code == 0 || stdout != "" || !strings.Contains(stderr, "session not found") || !strings.Contains(stderr, "rex did not open the tab") {
-		t.Errorf("exit %d, stdout %q, stderr %q, want a nonzero exit and Rex's error", code, stdout, stderr)
+			stdout, stderr, code := spawn(t, "", path, "claude", "hi", "--session", "work")
+
+			if code == 0 || stdout != "" || !strings.Contains(stderr, test.cause) || !strings.Contains(stderr, test.verdict) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want a nonzero exit, %q and %q", code, stdout, stderr, test.cause, test.verdict)
+			}
+			// A second attempt would be recorded after the first.
+			if got := rexArgs(t, path); slices.Index(got, "hi") != len(got)-1 {
+				t.Errorf("rex got %q, want one launch request", got)
+			}
+		})
+	}
+}
+
+func TestLaunchMissingExecutable(t *testing.T) {
+	for _, name := range []string{"rex", "claude", "codex", "agy"} {
+		t.Run(name, func(t *testing.T) {
+			path := fakes(t, "")
+			if err := os.Remove(filepath.Join(path, name)); err != nil {
+				t.Fatal(err)
+			}
+
+			agent := name
+			if name == "rex" {
+				agent = "claude"
+			}
+
+			stdout, stderr, code := spawn(t, "", path, agent, "hi", "--session", "work")
+
+			want := `nothing was launched: exec: "` + name + `": executable file not found`
+			if code == 0 || stdout != "" || !strings.Contains(stderr, want) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want a nonzero exit and error %q", code, stdout, stderr, want)
+			}
+			if _, err := os.Stat(filepath.Join(path, "rex.args")); !os.IsNotExist(err) {
+				t.Errorf("rex was run: %v", err)
+			}
+		})
 	}
 }
 

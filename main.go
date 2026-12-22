@@ -43,6 +43,12 @@ func run(args []string) error {
 		return err
 	}
 
+	// Catch a missing provider here, where the caller can see it. The tab's own
+	// PATH can still differ from this one.
+	if _, err := exec.LookPath(r.agent); err != nil {
+		return fmt.Errorf("nothing was launched: %w", err)
+	}
+
 	// The tab runs this command. Rex passes each word on as it is, so none of
 	// them needs shell quoting.
 	command := []string{r.agent}
@@ -78,11 +84,27 @@ func run(args []string) error {
 	if r.title != "" {
 		label, title = r.agent+": "+r.title, r.title
 	}
-	place := []string{"window", "new", label, "--session", r.session, "--cwd", cwd, "--focus=false", "--"}
+	place := []string{"window", "new", label, "--session", r.session, "--cwd", cwd, "--focus=false", "--json", "--"}
 	rex := exec.Command("rex", append(place, command...)...)
 	rex.Stderr = os.Stderr
-	if err := rex.Run(); err != nil {
+	out, err := rex.Output()
+	if rex.Process == nil { // Rex never started, so it may not be installed.
+		return fmt.Errorf("nothing was launched: %w", err)
+	}
+	// Rex exits 3 when a session name matches nothing or more than one thing.
+	// It has said why on stderr.
+	if rex.ProcessState.ExitCode() == 3 {
 		return fmt.Errorf("rex did not open the tab: %w", err)
+	}
+	var created struct {
+		WindowID string `json:"window_id"`
+	}
+	if err == nil && (json.Unmarshal(out, &created) != nil || created.WindowID == "") {
+		err = fmt.Errorf("unexpected response %.200q", out)
+	}
+	// Any other failure, such as a timeout, can come after Rex made the tab.
+	if err != nil {
+		return fmt.Errorf("rex did not confirm the launch, so the tab may or may not be open. Check the session before launching again: %w", err)
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]string{
 		"status": "launched", "provider": r.agent, "title": title, "cwd": cwd,
