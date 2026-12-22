@@ -2,11 +2,13 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 )
@@ -25,10 +27,31 @@ func main() {
 }
 
 func run(args []string) error {
-	if _, err := parse(args); err != nil {
+	r, err := parse(args)
+	if err != nil {
 		return err
 	}
-	return errors.New("launching is not available yet")
+	if r.agent != "claude" {
+		return fmt.Errorf("launching %s is not available yet", r.agent)
+	}
+	// Rex does not start a tab in our directory unless it is told to.
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+
+	// The tab runs this command. Rex passes each word on as it is, so none of
+	// them needs shell quoting.
+	command := []string{r.agent, r.prompt}
+	place := []string{"window", "new", r.agent, "--session", r.session, "--cwd", cwd, "--focus=false", "--"}
+	rex := exec.Command("rex", append(place, command...)...)
+	rex.Stderr = os.Stderr
+	if err := rex.Run(); err != nil {
+		return fmt.Errorf("rex did not open the tab: %w", err)
+	}
+	return json.NewEncoder(os.Stdout).Encode(map[string]string{
+		"status": "launched", "provider": r.agent, "title": r.agent, "cwd": cwd,
+	})
 }
 
 func parse(args []string) (request, error) {
