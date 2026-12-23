@@ -29,8 +29,8 @@ func detect(t *testing.T, query string, env ...string) (session, stderr string) 
 		return "", stderr
 	}
 	args := rexArgs(t, path)
-	if code != 0 || slices.Index(args, "hi") != len(args)-1 {
-		t.Errorf("exit %d, stderr %q, rex got %q, want exit 0 and one launch", code, stderr, args)
+	if code != 0 || stderr != "" || slices.Index(args, "hi") != len(args)-1 {
+		t.Errorf("exit %d, stderr %q, rex got %q, want exit 0, no errors and one launch", code, stderr, args)
 	}
 	return args[slices.Index(args, "--session")+1], stderr
 }
