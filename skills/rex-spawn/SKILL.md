@@ -28,7 +28,7 @@ It worked only if it exits zero and prints one session ID.
 
 ## 2. Launch
 
-The agent is `claude`, `codex`, or `agy`. Pass the prompt through a quoted heredoc so your shell does not expand anything in it, and put every option before the agent. The one argument after the agent is always the prompt, even if it looks like an option, so quote it and never leave it out. This form works in bash and zsh:
+Pass the prompt through a quoted heredoc so your shell does not expand anything in it. Put every option first, then `--`, then the prompt as one quoted argument. Always include the `--`: without it, a prompt that starts with a dash is read as an option. This form works in bash and zsh:
 
 ```sh
 session='the ID or label from step 1'
@@ -37,11 +37,13 @@ IFS= read -r -d '' task <<'PROMPT' || true
 Review the uncommitted changes in this repository for correctness.
 Write your findings to review.md. Don't edit other files.
 PROMPT
-rex-spawn --session "$session" --title "Review changes" codex "$task"
+rex-spawn --session "$session" --agent codex --title "Review changes" -- "$task"
 ```
 
 | Option | Use | If omitted |
 | --- | --- | --- |
+| `--session` | The session from step 1 | Error |
+| `--agent` | `claude`, `codex`, or `agy` | Error |
 | `--title` | Tell assignments apart. The tab reads `<agent>: <title>` | Agent name |
 | `--model` | A model name the target agent accepts | Its configured default |
 | `--reasoning` | A reasoning effort the target agent accepts | Its configured default |

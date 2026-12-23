@@ -3,35 +3,26 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"slices"
 	"strings"
 )
 
-const usage = `usage: rex-spawn --session <id|label> [--title t] [--model m] [--reasoning r] [--cwd dir] <claude|codex|agy> <prompt>
-Options go before the agent`
-
 type request struct {
 	agent, prompt, session, title, model, reasoning, cwd string
 }
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	if err := run(parse()); err != nil {
 		fmt.Fprintln(os.Stderr, "rex-spawn:", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string) error {
-	r, err := parse(args)
-	if err != nil {
-		return err
-	}
+func run(r request) error {
 	// Rex does not start a tab in our directory unless it is told to, and it
 	// uses the home directory, without an error, if it cannot use the one given.
 	// Moving there first catches a bad --cwd and resolves a relative one.
@@ -111,30 +102,37 @@ func run(args []string) error {
 	})
 }
 
-func parse(args []string) (request, error) {
+// parse reads the command line. If it is wrong, parse reports why and exits.
+func parse() request {
 	var r request
-	flags := flag.NewFlagSet("rex-spawn", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	flags.StringVar(&r.session, "session", "", "")
-	flags.StringVar(&r.title, "title", "", "")
-	flags.StringVar(&r.model, "model", "", "")
-	flags.StringVar(&r.reasoning, "reasoning", "", "")
-	flags.StringVar(&r.cwd, "cwd", ".", "")
+	flag.StringVar(&r.session, "session", "", "Rex session `ID or label` to open the tab in (required)")
+	flag.StringVar(&r.agent, "agent", "", "`agent` to launch: claude, codex, or agy (required)")
+	flag.StringVar(&r.title, "title", "", "`title` that tells this tab apart (default the agent name)")
+	flag.StringVar(&r.model, "model", "", "`model` name the agent accepts (default the agent's own setting)")
+	flag.StringVar(&r.reasoning, "reasoning", "", "reasoning `effort` the agent accepts (default the agent's own setting)")
+	flag.StringVar(&r.cwd, "cwd", ".", "`directory` the agent works in")
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: rex-spawn --session <id|label> --agent <claude|codex|agy> [options] -- <prompt>")
+		flag.PrintDefaults()
+	}
+	flag.Parse()
 
-	// Parse stops at the agent, so a prompt that starts with a dash is not read
-	// as an option.
-	if err := flags.Parse(args); err != nil {
-		return r, fmt.Errorf("%w\n%s", err, usage)
-	}
-	if flags.NArg() != 2 || flags.Arg(1) == "" {
-		return r, fmt.Errorf("expected an agent and one non-empty prompt (quote a prompt that contains spaces)\n%s", usage)
-	}
-	r.agent, r.prompt = flags.Arg(0), flags.Arg(1)
-	if !slices.Contains([]string{"claude", "codex", "agy"}, r.agent) {
-		return r, fmt.Errorf("unsupported agent %q: use claude, codex, or agy", r.agent)
-	}
 	if strings.TrimSpace(r.session) == "" {
-		return r, errors.New("--session is required before the agent: pass a Rex session ID or label that is not blank")
+		reject("--session is required: pass a Rex session ID or label that is not blank")
 	}
-	return r, nil
+	if !slices.Contains([]string{"claude", "codex", "agy"}, r.agent) {
+		reject("--agent must be claude, codex, or agy")
+	}
+	if flag.NArg() != 1 || flag.Arg(0) == "" {
+		reject("expected one non-empty prompt after the options (quote a prompt that contains spaces)")
+	}
+	r.prompt = flag.Arg(0)
+	return r
+}
+
+// reject reports a bad command line the way flag.Parse does.
+func reject(problem string) {
+	fmt.Fprintln(flag.CommandLine.Output(), problem)
+	flag.Usage()
+	os.Exit(2)
 }

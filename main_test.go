@@ -98,7 +98,7 @@ func TestLaunch(t *testing.T) {
 				// The real rex prints what it created, which must not reach the caller.
 				path := fakes(t, "")
 
-				stdout, stderr, code := spawn(t, dir, path, "--session=My Work", "--", agent, prompt)
+				stdout, stderr, code := spawn(t, dir, path, "--session=My Work", "--agent", agent, "--", prompt)
 
 				var result map[string]string
 				want := map[string]string{"status": "launched", "provider": agent, "title": agent, "cwd": dir}
@@ -154,7 +154,7 @@ func TestModelAndReasoning(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			path := fakes(t, "")
 
-			_, stderr, code := spawn(t, "", path, append(test.options, "--session", "work", test.command[0], "hi")...)
+			_, stderr, code := spawn(t, "", path, append(test.options, "--session", "work", "--agent", test.command[0], "hi")...)
 
 			if code != 0 {
 				t.Fatalf("exit %d, stderr %q, want exit 0", code, stderr)
@@ -193,7 +193,7 @@ func TestLaunchTitleAndDirectory(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			path := fakes(t, "")
-			args := append(test.options, "--session", "for "+test.name, "claude", test.name)
+			args := append(test.options, "--session", "for "+test.name, "--agent", "claude", test.name)
 
 			stdout, stderr, code := spawn(t, caller, path, args...)
 
@@ -218,7 +218,7 @@ func TestLaunchBadDirectory(t *testing.T) {
 	for _, dir := range []string{"", file, file + "-missing/.."} {
 		path := fakes(t, "")
 
-		stdout, stderr, code := spawn(t, "", path, "--session", "work", "--cwd", dir, "claude", "hi")
+		stdout, stderr, code := spawn(t, "", path, "--session", "work", "--cwd", dir, "--agent", "claude", "hi")
 
 		if code == 0 || stdout != "" || !strings.Contains(stderr, "cannot use --cwd") {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q, want a nonzero exit and a --cwd error", dir, code, stdout, stderr)
@@ -246,7 +246,7 @@ func TestLaunchRexFailure(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			path := fakes(t, test.rex)
 
-			stdout, stderr, code := spawn(t, "", path, "--session", "work", "claude", "hi")
+			stdout, stderr, code := spawn(t, "", path, "--session", "work", "--agent", "claude", "hi")
 
 			if code == 0 || stdout != "" || !strings.Contains(stderr, test.cause) || !strings.Contains(stderr, test.verdict) {
 				t.Errorf("exit %d, stdout %q, stderr %q, want a nonzero exit, %q and %q", code, stdout, stderr, test.cause, test.verdict)
@@ -272,7 +272,7 @@ func TestLaunchMissingExecutable(t *testing.T) {
 				agent = "claude"
 			}
 
-			stdout, stderr, code := spawn(t, "", path, "--session", "work", agent, "hi")
+			stdout, stderr, code := spawn(t, "", path, "--session", "work", "--agent", agent, "hi")
 
 			want := `nothing was launched: exec: "` + name + `": executable file not found`
 			if code == 0 || stdout != "" || !strings.Contains(stderr, want) {
@@ -286,35 +286,39 @@ func TestLaunchMissingExecutable(t *testing.T) {
 }
 
 func TestCommandLine(t *testing.T) {
-	const needPrompt = "expected an agent and one non-empty prompt"
-	const needSession = "--session is required before the agent"
+	const needPrompt = "expected one non-empty prompt"
+	const needSession = "--session is required"
+	const needAgent = "--agent must be claude, codex, or agy"
 
 	tests := []struct {
 		name  string
 		args  []string
 		error string
 	}{
-		{"no arguments", nil, needPrompt},
-		{"missing prompt", []string{"--session", "work", "claude"}, needPrompt},
-		{"empty prompt", []string{"--session", "work", "claude", ""}, needPrompt},
-		{"unquoted prompt", []string{"--session", "work", "claude", "fix", "it"}, needPrompt},
-		{"option after agent", []string{"--session", "work", "claude", "--title", "review", "hi"}, needPrompt},
-		{"option after prompt", []string{"--session", "work", "claude", "hi", "--title=review"}, needPrompt},
-		{"-- after agent", []string{"--session", "work", "claude", "--", "hi"}, needPrompt},
-		{"unsupported agent", []string{"--session", "work", "gemini", "hi"}, `unsupported agent "gemini": use claude, codex, or agy`},
-		{"unknown option", []string{"--session", "work", "--yolo", "claude", "hi"}, "not defined: -yolo"},
+		{"no arguments", nil, needSession},
+		{"missing prompt", []string{"--session", "work", "--agent", "claude"}, needPrompt},
+		{"empty prompt", []string{"--session", "work", "--agent", "claude", ""}, needPrompt},
+		{"unquoted prompt", []string{"--session", "work", "--agent", "claude", "fix", "it"}, needPrompt},
+		{"option after prompt", []string{"--session", "work", "--agent", "claude", "hi", "--title=review"}, needPrompt},
+		{"missing agent", []string{"--session", "work", "hi"}, needAgent},
+		{"unsupported agent", []string{"--session", "work", "--agent", "gemini", "hi"}, needAgent},
+		{"unknown option", []string{"--session", "work", "--yolo", "--agent", "claude", "hi"}, "not defined: -yolo"},
 		{"option without value", []string{"--session"}, "needs an argument: -session"},
-		{"missing session", []string{"claude", "hi"}, needSession},
-		{"session after agent", []string{"claude", "--session=work"}, needSession},
-		{"empty session", []string{"--session=", "claude", "hi"}, needSession},
-		{"blank session", []string{"--session", " \t\n", "claude", "hi"}, needSession},
+		{"blank session", []string{"--session", " \t\n", "--agent", "claude", "hi"}, needSession},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			stdout, stderr, code := spawn(t, "", t.TempDir(), test.args...)
-			if code == 0 || stdout != "" || !strings.Contains(stderr, test.error) {
-				t.Errorf("exit %d, stdout %q, stderr %q, want a nonzero exit and error %q", code, stdout, stderr, test.error)
+			if code != 2 || stdout != "" || strings.Count(stderr, test.error) != 1 || strings.Count(stderr, "usage: rex-spawn") != 1 {
+				t.Errorf("exit %d, stdout %q, stderr %q, want exit 2, with error %q and the usage once each", code, stdout, stderr, test.error)
 			}
 		})
+	}
+}
+
+func TestHelp(t *testing.T) {
+	stdout, stderr, code := spawn(t, "", t.TempDir(), "-h")
+	if code != 0 || stdout != "" || !strings.HasPrefix(stderr, "usage: rex-spawn") {
+		t.Errorf("exit %d, stdout %q, stderr %q, want exit 0 and only the usage", code, stdout, stderr)
 	}
 }
