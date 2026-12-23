@@ -2,7 +2,7 @@
 
 ## Commits
 
-- Always commit after a change.
+- Always commit after a change. Commit straight to `main` unless told otherwise.
 - Use conventional commits.
 - Write simple, brief messages that explain what was done and why. They should be human friendly and easy to understand. Do not use jargon, semicolons, em dashes, and the like.
 - Include benchmarks if they are relevant. Only include ones that were already run. Do not run any for the message.
