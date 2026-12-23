@@ -58,9 +58,52 @@ func TestWhoami(t *testing.T) {
 	}
 }
 
-func TestCodexCallerNeedsSession(t *testing.T) {
-	session, stderr := detect(t, `echo '{"session_id":"session:wrong"}'`, "CODEX_THREAD_ID=thread")
-	if session != "" || !strings.Contains(stderr, "pass --session") {
-		t.Errorf("session %q, stderr %q, want no launch and advice to pass --session", session, stderr)
+func TestCodexThread(t *testing.T) {
+	const match = `{"program":"codex","chosen":true,"command":["codex","resume","thread"]}`
+	const failed = "nothing was launched: cannot look up the caller's Rex session: rex "
+
+	// Session 1 holds blocks a and b, and session 2 holds block c. It also holds
+	// blocks that are not placed terminals, which fail if they are queried. So
+	// does whoami, which must not be used for Codex.
+	const layout = `
+terminal='"creator_name":"com.superlogical.terminal"'
+case "$*" in
+"ls --json") echo '{"sessions":[{"session_id":"session:1"},{"session_id":"session:2"}]}' ;;
+"block ls -s session:1 --json") echo '{"blocks":[{"block_id":"a",'$terminal',"placement":"placed"},{"block_id":"b",'$terminal',"placement":"placed"}]}' ;;
+"block ls -s session:2 --json") echo '{"blocks":[{"block_id":"c",'$terminal',"placement":"placed"},{"block_id":"web","creator_name":"web","placement":"placed"},{"block_id":"hidden",'$terminal',"placement":"unplaced"}]}' ;;
+"block call -s session:1 -b a program_resume_records") echo '{"records":['$a']}' ;;
+"block call -s session:1 -b b program_resume_records") echo '{"records":['$b']}' ;;
+"block call -s session:2 -b c program_resume_records") echo '{"records":['$c']}' ;;
+*) echo "unexpected query: $*" >&2; exit 1 ;;
+esac`
+
+	tests := []struct {
+		name, thread string
+		a, b, c      string // resume records in each block
+		session      string
+		error        string
+	}{
+		{name: "match", thread: "thread", c: match, session: "session:2"},
+		{name: "match with options", thread: "thread", b: `{"program":"codex","chosen":true,"command":["codex","resume","thread","--no-daemon"]}`, session: "session:1"},
+		{name: "two panes in one session", thread: "thread", a: match, b: match, session: "session:1"},
+		{name: "two sessions", thread: "thread", a: match, c: match, error: unidentified},
+		{name: "blank thread", thread: " ", a: match, error: unidentified},
+		{
+			name: "no match", thread: "thread",
+			a:     `{"program":"codex","chosen":true,"command":["codex","resume","other"]},{"program":"codex","chosen":true,"command":["codex"]}`,
+			b:     `{"program":"codex","chosen":false,"command":["codex","resume","thread"]}`,
+			c:     `{"program":"pi","chosen":true,"command":["pi","resume","thread"]},{"program":"codex","chosen":true,"command":["codex","fork","thread"]}`,
+			error: unidentified,
+		},
+		// A match elsewhere cannot be trusted if another session was not checked.
+		{name: "malformed records", thread: "thread", a: match, c: `{"command":"secret"}`, error: failed + "block: json: "},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			session, stderr := detect(t, layout, "REX_BLOCK=block:wrong", "CODEX_THREAD_ID="+test.thread, "a="+test.a, "b="+test.b, "c="+test.c)
+			if session != test.session || !strings.Contains(stderr, test.error) || strings.Contains(stderr, "secret") {
+				t.Errorf("session %q, stderr %q, want session %q and error %q without the resume command", session, stderr, test.session, test.error)
+			}
+		})
 	}
 }
