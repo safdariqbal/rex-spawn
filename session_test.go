@@ -10,9 +10,9 @@ import (
 
 const unidentified = "nothing was launched: cannot identify the caller's Rex session\n"
 
-// detect launches claude without naming a session. The fake rex answers every
-// lookup by running the shell commands in query. detect returns the session the
-// tab was requested in, which is empty if there was no request, and stderr.
+// detect launches claude. The fake rex answers every lookup by running the shell
+// commands in query. detect returns the session the tab was requested in, which
+// is empty if there was no request, and stderr.
 func detect(t *testing.T, query string, env ...string) (session, stderr string) {
 	t.Helper()
 	path := fakes(t, "")

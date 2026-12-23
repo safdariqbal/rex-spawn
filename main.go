@@ -12,7 +12,7 @@ import (
 )
 
 type request struct {
-	agent, prompt, session, title, model, reasoning, cwd string
+	agent, prompt, title, model, reasoning, cwd string
 }
 
 func main() {
@@ -40,10 +40,9 @@ func run(r request) error {
 		return fmt.Errorf("nothing was launched: %w", err)
 	}
 
-	if strings.TrimSpace(r.session) == "" {
-		if r.session, err = callerSession(); err != nil {
-			return fmt.Errorf("nothing was launched: %w", err)
-		}
+	session, err := callerSession()
+	if err != nil {
+		return fmt.Errorf("nothing was launched: %w", err)
 	}
 
 	// The tab runs this command. Rex passes each word on as it is, so none of
@@ -81,15 +80,15 @@ func run(r request) error {
 	if r.title != "" {
 		label, title = r.agent+": "+r.title, r.title
 	}
-	place := []string{"window", "new", label, "--session", r.session, "--cwd", cwd, "--focus=false", "--json", "--"}
+	place := []string{"window", "new", label, "--session", session, "--cwd", cwd, "--focus=false", "--json", "--"}
 	rex := exec.Command("rex", append(place, command...)...)
 	rex.Stderr = os.Stderr
 	out, err := rex.Output()
-	if rex.Process == nil { // Rex never started, so it may not be installed.
+	if rex.Process == nil { // Rex never started. The prompt may be too long.
 		return fmt.Errorf("nothing was launched: %w", err)
 	}
-	// Rex exits 3 when a session name matches nothing or more than one thing.
-	// It has said why on stderr.
+	// Rex exits 3 when it cannot find the session, which may have just closed. It
+	// has said why on stderr.
 	if rex.ProcessState.ExitCode() == 3 {
 		return fmt.Errorf("rex did not open the tab: %w", err)
 	}
@@ -101,7 +100,7 @@ func run(r request) error {
 	}
 	// Any other failure, such as a timeout, can come after Rex made the tab.
 	if err != nil {
-		return fmt.Errorf("rex did not confirm the launch, so the tab may or may not be open. Check session %q before launching again: %w", r.session, err)
+		return fmt.Errorf("rex did not confirm the launch, so the tab may or may not be open. Check session %q before launching again: %w", session, err)
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]string{
 		"status": "launched", "provider": r.agent, "title": title, "cwd": cwd,
@@ -111,7 +110,6 @@ func run(r request) error {
 // parse reads the command line. If it is wrong, parse reports why and exits.
 func parse() request {
 	var r request
-	flag.StringVar(&r.session, "session", "", "Rex session `ID or label` to open the tab in (default the caller's own session)")
 	flag.StringVar(&r.agent, "agent", "", "`agent` to launch: claude, codex, or agy (required)")
 	flag.StringVar(&r.title, "title", "", "`title` that tells this tab apart (default the agent name)")
 	flag.StringVar(&r.model, "model", "", "`model` name the agent accepts (default the agent's own setting)")
