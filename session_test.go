@@ -93,7 +93,7 @@ esac`
 			a:     `{"program":"codex","chosen":true,"command":["codex","resume","other"]},{"program":"codex","chosen":true,"command":["codex"]}`,
 			b:     `{"program":"codex","chosen":false,"command":["codex","resume","thread"]}`,
 			c:     `{"program":"pi","chosen":true,"command":["pi","resume","thread"]},{"program":"codex","chosen":true,"command":["codex","fork","thread"]}`,
-			error: unidentified,
+			error: "cannot identify the caller's Rex session. If this is your first turn",
 		},
 		// A match elsewhere cannot be trusted if another session was not checked.
 		{name: "malformed records", thread: "thread", a: match, c: `{"command":"secret"}`, error: failed + "block: json: "},

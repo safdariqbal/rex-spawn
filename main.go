@@ -111,12 +111,21 @@ func run(r request) error {
 func parse() request {
 	var r request
 	flag.StringVar(&r.agent, "agent", "", "`agent` to launch: claude, codex, or agy (required)")
-	flag.StringVar(&r.title, "title", "", "`title` that tells this tab apart (default the agent name)")
-	flag.StringVar(&r.model, "model", "", "`model` name the agent accepts (default the agent's own setting)")
-	flag.StringVar(&r.reasoning, "reasoning", "", "reasoning `effort` the agent accepts (default the agent's own setting)")
+	flag.StringVar(&r.title, "title", "", "`title` that tells this tab apart, shown as \"<agent>: <title>\" (default the agent name)")
+	flag.StringVar(&r.model, "model", "", "`model` name, passed to the agent unchecked (default the agent's own setting)")
+	flag.StringVar(&r.reasoning, "reasoning", "", "reasoning `effort`, passed to the agent unchecked (default the agent's own setting)")
 	flag.StringVar(&r.cwd, "cwd", ".", "`directory` the agent works in")
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: rex-spawn --agent <claude|codex|agy> [options] -- <prompt>")
+		fmt.Fprint(flag.CommandLine.Output(), `usage: rex-spawn --agent <claude|codex|agy> [options] -- <prompt>
+
+Opens the agent in a background tab of the Rex session you are running in and
+gives it the prompt. Without the --, a prompt that starts with a dash is read
+as an option.
+
+On success it prints a JSON object with status, provider, title, and cwd. That
+means Rex opened the tab. It does not wait for the agent to start or finish.
+
+`)
 		flag.PrintDefaults()
 	}
 	flag.Parse()

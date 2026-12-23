@@ -96,7 +96,7 @@ func codexSession(threadID string) (string, error) {
 		found = session.SessionID
 	}
 	if found == "" {
-		return "", errUnidentified
+		return "", fmt.Errorf("%w. If this is your first turn, ask the user to send the request again, because Codex only tells Rex your thread once that turn ends", errUnidentified)
 	}
 	return found, nil
 }
