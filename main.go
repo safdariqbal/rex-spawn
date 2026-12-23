@@ -40,6 +40,12 @@ func run(r request) error {
 		return fmt.Errorf("nothing was launched: %w", err)
 	}
 
+	if strings.TrimSpace(r.session) == "" {
+		if r.session, err = callerSession(); err != nil {
+			return fmt.Errorf("nothing was launched: %w", err)
+		}
+	}
+
 	// The tab runs this command. Rex passes each word on as it is, so none of
 	// them needs shell quoting.
 	command := []string{r.agent}
@@ -95,7 +101,7 @@ func run(r request) error {
 	}
 	// Any other failure, such as a timeout, can come after Rex made the tab.
 	if err != nil {
-		return fmt.Errorf("rex did not confirm the launch, so the tab may or may not be open. Check the session before launching again: %w", err)
+		return fmt.Errorf("rex did not confirm the launch, so the tab may or may not be open. Check session %q before launching again: %w", r.session, err)
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]string{
 		"status": "launched", "provider": r.agent, "title": title, "cwd": cwd,
@@ -105,21 +111,18 @@ func run(r request) error {
 // parse reads the command line. If it is wrong, parse reports why and exits.
 func parse() request {
 	var r request
-	flag.StringVar(&r.session, "session", "", "Rex session `ID or label` to open the tab in (required)")
+	flag.StringVar(&r.session, "session", "", "Rex session `ID or label` to open the tab in (default the caller's own session)")
 	flag.StringVar(&r.agent, "agent", "", "`agent` to launch: claude, codex, or agy (required)")
 	flag.StringVar(&r.title, "title", "", "`title` that tells this tab apart (default the agent name)")
 	flag.StringVar(&r.model, "model", "", "`model` name the agent accepts (default the agent's own setting)")
 	flag.StringVar(&r.reasoning, "reasoning", "", "reasoning `effort` the agent accepts (default the agent's own setting)")
 	flag.StringVar(&r.cwd, "cwd", ".", "`directory` the agent works in")
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: rex-spawn --session <id|label> --agent <claude|codex|agy> [options] -- <prompt>")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: rex-spawn --agent <claude|codex|agy> [options] -- <prompt>")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
 
-	if strings.TrimSpace(r.session) == "" {
-		reject("--session is required: pass a Rex session ID or label that is not blank")
-	}
 	if !slices.Contains([]string{"claude", "codex", "agy"}, r.agent) {
 		reject("--agent must be claude, codex, or agy")
 	}

@@ -33,10 +33,16 @@ func TestMain(m *testing.M) {
 // test can never reach the real Rex or a real agent.
 func spawn(t *testing.T, dir, path string, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
+	return spawnEnv(t, dir, []string{"PATH=" + path}, args...)
+}
+
+// spawnEnv is spawn for a test that controls the whole environment.
+func spawnEnv(t *testing.T, dir string, env []string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
 	var out, errOut strings.Builder
 	cmd := exec.Command(binary, args...)
 	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + path}
+	cmd.Env = env
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); cmd.ProcessState == nil {
 		t.Fatal(err)
@@ -45,8 +51,9 @@ func spawn(t *testing.T, dir, path string, args ...string) (stdout, stderr strin
 }
 
 // fakes returns a directory to use as PATH. It holds stand-ins for the three
-// providers and a rex that records its arguments and then runs the shell
-// commands in then. Without any, rex reports the window it made.
+// providers and a rex that records its launch arguments and then runs the shell
+// commands in then. Without any, rex reports the window it made. Anything other
+// than a launch goes to rex-query, which says the caller is in session:caller.
 func fakes(t *testing.T, then string) string {
 	t.Helper()
 	if then == "" {
@@ -54,8 +61,9 @@ func fakes(t *testing.T, then string) string {
 	}
 	dir := t.TempDir()
 	scripts := map[string]string{
-		"rex":    `printf '%s\0' "$@" >>"$0.args"` + "\n" + then,
-		"claude": "", "codex": "", "agy": "",
+		"rex":       `[ "$1" = window ] || exec "$0-query" "$@"` + "\n" + `printf '%s\0' "$@" >>"$0.args"` + "\n" + then,
+		"rex-query": `echo '{"session_id":"session:caller"}'`,
+		"claude":    "", "codex": "", "agy": "",
 	}
 	for name, script := range scripts {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
@@ -65,8 +73,8 @@ func fakes(t *testing.T, then string) string {
 	return dir
 }
 
-// rexArgs returns the arguments the fake rex in path was given, across every
-// time it ran.
+// rexArgs returns the launch arguments the fake rex in path was given, across
+// every launch.
 func rexArgs(t *testing.T, path string) []string {
 	t.Helper()
 	recorded, err := os.ReadFile(filepath.Join(path, "rex.args"))
@@ -287,7 +295,6 @@ func TestLaunchMissingExecutable(t *testing.T) {
 
 func TestCommandLine(t *testing.T) {
 	const needPrompt = "expected one non-empty prompt"
-	const needSession = "--session is required"
 	const needAgent = "--agent must be claude, codex, or agy"
 
 	tests := []struct {
@@ -295,7 +302,7 @@ func TestCommandLine(t *testing.T) {
 		args  []string
 		error string
 	}{
-		{"no arguments", nil, needSession},
+		{"no arguments", nil, needAgent},
 		{"missing prompt", []string{"--session", "work", "--agent", "claude"}, needPrompt},
 		{"empty prompt", []string{"--session", "work", "--agent", "claude", ""}, needPrompt},
 		{"unquoted prompt", []string{"--session", "work", "--agent", "claude", "fix", "it"}, needPrompt},
@@ -304,7 +311,6 @@ func TestCommandLine(t *testing.T) {
 		{"unsupported agent", []string{"--session", "work", "--agent", "gemini", "hi"}, needAgent},
 		{"unknown option", []string{"--session", "work", "--yolo", "--agent", "claude", "hi"}, "not defined: -yolo"},
 		{"option without value", []string{"--session"}, "needs an argument: -session"},
-		{"blank session", []string{"--session", " \t\n", "--agent", "claude", "hi"}, needSession},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
