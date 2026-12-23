@@ -1,5 +1,9 @@
 # Instructions for agents
 
+## Go code
+
+- Follow [Effective Go](https://go.dev/doc/effective_go) and [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments) when writing Go code.
+
 ## Commits
 
 - Always commit after a change. Commit straight to `main` unless told otherwise.
