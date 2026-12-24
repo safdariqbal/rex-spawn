@@ -12,13 +12,9 @@ import (
 
 // The types below hold the parts of Rex's JSON responses that we use.
 
-// rexSession is both an entry in sessionList and the answer from whoami.
+// rexSession is both an entry in the session list and the answer from whoami.
 type rexSession struct {
 	SessionID string `json:"session_id"`
-}
-
-type sessionList struct {
-	Sessions []rexSession `json:"sessions"`
 }
 
 // rexBlock is a block in a Rex session, such as a terminal.
@@ -28,20 +24,12 @@ type rexBlock struct {
 	Placement   string `json:"placement"`
 }
 
-type blockList struct {
-	Blocks []rexBlock `json:"blocks"`
-}
-
 // resumeRecord is how a program running in a terminal can be resumed. Command
 // can hold sensitive arguments, so it must never be run or printed.
 type resumeRecord struct {
 	Program string   `json:"program"`
 	Command []string `json:"command"`
 	Chosen  bool     `json:"chosen"`
-}
-
-type resumeRecords struct {
-	Records []resumeRecord `json:"records"`
 }
 
 var errUnidentified = errors.New("cannot identify the caller's Rex session")
@@ -77,7 +65,9 @@ func codexSession(threadID string) (string, error) {
 	if strings.TrimSpace(threadID) == "" {
 		return "", errUnidentified
 	}
-	var list sessionList
+	var list struct {
+		Sessions []rexSession `json:"sessions"`
+	}
 	if err := rexJSON(&list, "ls", "--json"); err != nil {
 		return "", err
 	}
@@ -104,7 +94,9 @@ func codexSession(threadID string) (string, error) {
 // showsThread reports whether a terminal in the Rex session shows the given
 // Codex thread.
 func showsThread(sessionID, threadID string) (bool, error) {
-	var list blockList
+	var list struct {
+		Blocks []rexBlock `json:"blocks"`
+	}
 	if err := rexJSON(&list, "block", "ls", "-s", sessionID, "--json"); err != nil {
 		return false, err
 	}
@@ -112,7 +104,9 @@ func showsThread(sessionID, threadID string) (bool, error) {
 		if block.CreatorName != "com.superlogical.terminal" || block.Placement != "placed" {
 			continue
 		}
-		var resume resumeRecords
+		var resume struct {
+			Records []resumeRecord `json:"records"`
+		}
 		if err := rexJSON(&resume, "block", "call", "-s", sessionID, "-b", block.BlockID, "program_resume_records"); err != nil {
 			return false, err
 		}
