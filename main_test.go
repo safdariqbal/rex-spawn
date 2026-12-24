@@ -248,6 +248,7 @@ func TestLaunchRexFailure(t *testing.T) {
 		{"timeout", "echo 'timed out' >&2; exit 4", "timed out", unsure},
 		{"response is not JSON", "echo window:1234", "unexpected response", unsure},
 		{"response names no window", "echo '{}'", "unexpected response", unsure},
+		{"response names a blank window", `echo '{"window_id":" "}'`, "unexpected response", unsure},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

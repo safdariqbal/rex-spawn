@@ -95,7 +95,7 @@ func run(r request) error {
 	var created struct {
 		WindowID string `json:"window_id"`
 	}
-	if err == nil && (json.Unmarshal(out, &created) != nil || created.WindowID == "") {
+	if err == nil && (json.Unmarshal(out, &created) != nil || strings.TrimSpace(created.WindowID) == "") {
 		err = fmt.Errorf("unexpected response %.200q", out)
 	}
 	// Any other failure, such as a timeout, can come after Rex made the tab.
